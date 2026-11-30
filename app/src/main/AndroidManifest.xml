@@ -4,6 +4,7 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <application android:allowBackup="true" android:label="Advanced Camera"
         android:supportsRtl="true" android:theme="@style/AppTheme">
+        <activity android:name=".BrowserCameraLabActivity" android:exported="false" />
         <activity android:name=".MainActivity"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:exported="true"
