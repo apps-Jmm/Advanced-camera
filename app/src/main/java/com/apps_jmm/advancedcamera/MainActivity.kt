@@ -111,6 +111,9 @@ class MainActivity : AppCompatActivity() {
         mediaRow.addView(makeButton("Use image") { imagePicker.launch("image/*") })
         mediaRow.addView(makeButton("Use video") { videoPicker.launch("video/*") })
         mediaRow.addView(makeButton("Live camera") { showLiveCamera() })
+        mediaRow.addView(makeButton("Browser lab") {
+            startActivity(Intent(this, BrowserCameraLabActivity::class.java))
+        })
         val cameraRow = LinearLayout(this).apply { gravity = Gravity.CENTER }
         cameraRow.addView(makeButton("Switch camera") { switchCamera() })
         cameraRow.addView(makeButton("Take photo") { capturePhoto() })
