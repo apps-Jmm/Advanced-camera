@@ -2,6 +2,8 @@ package com.apps_jmm.advancedcamera
 
 import android.Manifest
 import android.content.ContentValues
+import android.content.Intent
+import java.io.IOException
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
@@ -32,12 +34,14 @@ class MainActivity : AppCompatActivity() {
     private var imageCapture: ImageCapture? = null
     private var cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
     private var showingMedia = false
+    private var externalCaptureAction: String? = null
+    private var externalOutputUri: Uri? = null
 
     private val imagePicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) showImage(uri)
+        if (uri != null) handlePickedMedia(uri, false) else cancelExternalCapture()
     }
     private val videoPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) showVideo(uri)
+        if (uri != null) handlePickedMedia(uri, true) else cancelExternalCapture()
     }
     private val permissionRequest = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -48,9 +52,30 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         buildInterface()
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) ==
-            PackageManager.PERMISSION_GRANTED) startCamera()
-        else permissionRequest.launch(Manifest.permission.CAMERA)
+        externalCaptureAction = intent.action?.takeIf {
+            it == MediaStore.ACTION_IMAGE_CAPTURE || it == MediaStore.ACTION_VIDEO_CAPTURE
+        }
+        externalOutputUri = if (android.os.Build.VERSION.SDK_INT >= 33) {
+            intent.getParcelableExtra(MediaStore.EXTRA_OUTPUT, Uri::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableExtra(MediaStore.EXTRA_OUTPUT)
+        }
+        when (externalCaptureAction) {
+            MediaStore.ACTION_IMAGE_CAPTURE -> {
+                status.text = "Choose an image to return to the requesting app"
+                imagePicker.launch("image/*")
+            }
+            MediaStore.ACTION_VIDEO_CAPTURE -> {
+                status.text = "Choose a video to return to the requesting app"
+                videoPicker.launch("video/*")
+            }
+            else -> {
+                if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) ==
+                    PackageManager.PERMISSION_GRANTED) startCamera()
+                else permissionRequest.launch(Manifest.permission.CAMERA)
+            }
+        }
     }
 
     private fun buildInterface() {
@@ -153,6 +178,45 @@ class MainActivity : AppCompatActivity() {
         cameraSelector = if (cameraSelector == CameraSelector.DEFAULT_BACK_CAMERA)
             CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
         showLiveCamera()
+    }
+
+    private fun handlePickedMedia(uri: Uri, isVideo: Boolean) {
+        if (externalCaptureAction != null) {
+            try {
+                val output = externalOutputUri
+                if (output != null) {
+                    contentResolver.openInputStream(uri).use { input ->
+                        if (input == null) throw IOException("Cannot read selected media")
+                        contentResolver.openOutputStream(output, "w").use { stream ->
+                            if (stream == null) throw IOException("Cannot write requested output")
+                            input.copyTo(stream)
+                        }
+                    }
+                    setResult(RESULT_OK, Intent().addFlags(
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    ))
+                } else {
+                    val result = Intent().setData(uri)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    result.clipData = android.content.ClipData.newRawUri("selected-media", uri)
+                    setResult(RESULT_OK, result)
+                }
+                finish()
+            } catch (e: Exception) {
+                status.text = "Could not return selected media: " + (e.localizedMessage ?: "unknown error")
+                setResult(RESULT_CANCELED)
+                finish()
+            }
+            return
+        }
+        if (isVideo) showVideo(uri) else showImage(uri)
+    }
+
+    private fun cancelExternalCapture() {
+        if (externalCaptureAction != null) {
+            setResult(RESULT_CANCELED)
+            finish()
+        }
     }
 
     private fun showImage(uri: Uri) {
